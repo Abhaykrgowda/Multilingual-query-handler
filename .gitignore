@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Virtual Env
+.venv/
+
+# Environment variables
+.env
+
+# Chroma DB storage
+chromadb/
+chroma/
+*.sqlite
+
+# Streamlit
+.ui/.streamlit/
+.streamlit/
+
+# Node / React
+node_modules/
+ui/react_frontend/node_modules/
+
+# Logs
+*.log
+
+# IDE stuff
+.vscode/
+.idea/

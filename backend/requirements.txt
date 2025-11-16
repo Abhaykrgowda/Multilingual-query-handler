@@ -1,0 +1,12 @@
+fastapi
+uvicorn[standard]
+langchain
+sentence-transformers
+torch
+chromadb
+pydantic
+python-multipart
+pymongo
+langdetect
+transformers
+gunicorn
