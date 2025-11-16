@@ -3,13 +3,14 @@ import logging
 from pathlib import Path
 from dotenv import load_dotenv
 
-# force load .env from backend folder
+# Load .env from backend folder
 env_path = Path(__file__).resolve().parent.parent / ".env"
 load_dotenv(env_path)
 
 LOG = logging.getLogger("llm_client")
 LOG.setLevel(logging.INFO)
 
+# Try importing Groq
 try:
     from groq import Groq
     GROQ_AVAILABLE = True
@@ -20,55 +21,82 @@ except Exception:
 
 class LLMClient:
     def __init__(self, model: str = None):
+        """Initialize Groq LLM client."""
+
         self.api_key = os.getenv("GROQ_API_KEY")
+
         if not self.api_key:
-            LOG.warning("GROQ_API_KEY not found in env; LLM will use placeholder responses.")
+            LOG.warning("GROQ_API_KEY not found. Translation disabled.")
             self.client = None
             self.model = None
             return
 
         if not GROQ_AVAILABLE:
+            LOG.warning("Groq package not installed.")
             self.client = None
             self.model = None
             return
 
+        # Initialize Groq client
         self.client = Groq(api_key=self.api_key)
-        # set model from passed value or fallback to a conservative known name placeholder
-        # Replace with the exact model name you have access to from the Groq console
+
+        # Working Groq models (as of 2025)
         self.model = model or "llama-3.1-8b-instant"
 
-    def build_prompt(self, user_query, retrieved_docs, user_lang="en"):
-        context = "\n\n".join(
-            [f"Source: {d.metadata.get('source','unknown')}\n{d.text}" for d in retrieved_docs]
-        )
-        prompt = (
-            f"You are a multilingual assistant. Answer in {user_lang}.\n"
-            f"Use ONLY the provided context.\n\n"
-            f"Context:\n{context}\n\n"
-            f"Question: {user_query}\n\n"
-            "If the answer is not in the context, reply exactly: I don't know."
-        )
+
+    # ---------------------------------------------------------
+    # BUILD PROMPT — Translation ONLY (Any language → English)
+    # ---------------------------------------------------------
+    def build_prompt(self, user_query: str) -> str:
+        """
+        Build a clean translation-only prompt.
+        Input:  ANY language
+        Output: English only
+        """
+
+        prompt = f"""
+You are a translation assistant.
+Your only job is to translate ANY text into **English**.
+
+Translate the following text into English:
+
+\"\"\"{user_query}\"\"\"
+
+Rules:
+- DO NOT output any explanation.
+- DO NOT add extra words.
+- DO NOT prefix with "Translation:".
+- Only output clean English text.
+"""
+
         return prompt
 
+
+    # ---------------------------------------------------------
+    # CALL LLM — Safe error handling
+    # ---------------------------------------------------------
     def generate(self, prompt: str) -> str:
-        # If we don't have a Groq client or model, return a safe placeholder (no exceptions)
+        """Send prompt to Groq LLM with safe fallback."""
+
         if not self.client or not self.model:
-            LOG.info("Using placeholder LLM response.")
-            return "[Placeholder answer] I couldn't reach the LLM. Please check GROQ_API_KEY and model access."
+            LOG.info("Using placeholder translation response.")
+            return "[Translation unavailable] Please check GROQ_API_KEY or model access."
 
         try:
             response = self.client.chat.completions.create(
                 model=self.model,
                 messages=[{"role": "user", "content": prompt}],
-                temperature=0.2,
+                temperature=0.1,
             )
+
+            # FIX: Correct way to read response
             return response.choices[0].message.content
 
         except Exception as e:
-            # Log full exception to server console for debugging and return user-friendly text
             LOG.exception("LLM call failed")
-            # Detect common model/access problems and return clear message
+
             msg = str(e)
-            if "model_not_found" in msg or "model_decommissioned" in msg or "does not exist" in msg:
-                return "[LLM error] The requested model is unavailable or you lack access. Check your model name and key permissions in the Groq console."
-            return f"[LLM error] Unexpected error contacting LLM: {e}"
+            if "model_not_found" in msg or "model_decommissioned" in msg:
+                return "[Error] Selected Groq model is not available. Choose a valid model."
+
+            return f"[LLM error] Unexpected error: {e}"

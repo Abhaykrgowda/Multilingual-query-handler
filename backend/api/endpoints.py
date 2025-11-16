@@ -1,36 +1,54 @@
-from fastapi import APIRouter, UploadFile, File, Form
+from fastapi import APIRouter, Request
 from pydantic import BaseModel
-from services.langdetect import detect_language
-from services.embedder import Embedder
-from services.retriever import Retriever
 from services.llm_client import LLMClient
+import logging
 
 router = APIRouter()
+LOG = logging.getLogger("api")
 
-embedder = Embedder()
-retriever = Retriever()
-llm = LLMClient()
 
+# ------------------------------
+# Request Body Model
+# ------------------------------
 class QueryRequest(BaseModel):
     query: str
-    session_id: str | None = None
 
+
+# ------------------------------
+# Initialize LLM Client
+# ------------------------------
+llm = LLMClient()        # uses default model from llm_client.py
+
+
+# ------------------------------
+# Translation Endpoint (Core API)
+# ------------------------------
 @router.post("/query")
-async def query(req: QueryRequest):
-    lang = detect_language(req.query)
-    q_emb = embedder.encode(req.query)
-    docs = retriever.search(q_emb, top_k=6)
-    prompt = llm.build_prompt(req.query, docs, lang)
-    resp = llm.generate(prompt)
-    return {
-        "answer": resp,
-        "sources": [d.metadata for d in docs],
-        "lang": lang
-    }
+async def query(payload: QueryRequest):
+    user_query = payload.query.strip()
 
-@router.post("/upload")
-async def upload(file: UploadFile = File(...), source: str = Form("local")):
-    content = await file.read()
-    from ingestion.chunking import chunk_and_index_bytes
-    chunk_and_index_bytes(content, filename=file.filename, source=source)
-    return {"status": "ok", "filename": file.filename}
+    if not user_query:
+        return {
+            "answer": "No input provided.",
+            "lang": "unknown"
+        }
+
+    try:
+        # Build translation-only prompt
+        prompt = llm.build_prompt(user_query)
+
+        # Call LLM for translation
+        translated_text = llm.generate(prompt)
+
+        # Response to Streamlit UI
+        return {
+            "answer": translated_text,
+            "lang": "en"      # output language always English
+        }
+
+    except Exception as e:
+        LOG.exception("Error in /api/query")
+        return {
+            "answer": f"[Server Error] {str(e)}",
+            "lang": "error"
+        }
